@@ -1,0 +1,68 @@
+version: "3.8"
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      SA_PASSWORD: "Your_strong@Passw0rd"
+      ACCEPT_EULA: "Y"
+    ports: ["1433:1433"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "/opt/mssql-tools/bin/sqlcmd",
+          "-S",
+          "localhost",
+          "-U",
+          "sa",
+          "-P",
+          "Your_strong@Passw0rd",
+          "-Q",
+          "select 1",
+        ]
+      interval: 10s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+
+  auth:
+    build: ./src/AuthService
+    ports: ["5003:80"]
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+
+  inventory:
+    build: ./src/InventoryService
+    depends_on: ["sqlserver", "rabbitmq"]
+    environment:
+      - ConnectionStrings__DefaultConnection=Server=sqlserver;Database=InventoryDb;User Id=sa;Password=Your_strong@Passw0rd;
+      - RabbitMQ__Host=rabbitmq
+      - Jwt__Key=my_super_secret_key_12345
+      - Jwt__Issuer=ecommerce
+    ports: ["5001:80"]
+
+  order:
+    build: ./src/OrderService
+    depends_on: ["sqlserver", "rabbitmq", "inventory"]
+    environment:
+      - ConnectionStrings__DefaultConnection=Server=sqlserver;Database=OrderDb;User Id=sa;Password=Your_strong@Passw0rd;
+      - RabbitMQ__Host=rabbitmq
+      - InventoryService__BaseUrl=http://inventory:80
+      - Jwt__Key=my_super_secret_key_12345
+      - Jwt__Issuer=ecommerce
+    ports: ["5002:80"]
+
+  apigateway:
+    build: ./src/ApiGateway
+    depends_on: ["inventory", "order", "auth"]
+    environment:
+      - Jwt__Key=my_super_secret_key_12345
+      - Jwt__Issuer=ecommerce
+    ports: ["5000:80"]
